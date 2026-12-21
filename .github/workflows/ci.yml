@@ -23,7 +23,7 @@ defaults:
 
 jobs:
   build-and-verify:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 60
     env:
       # Branches build Apple Silicon only (faster). Tags build universal (Apple Silicon + Intel) for friends.
