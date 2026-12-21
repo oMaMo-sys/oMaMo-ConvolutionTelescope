@@ -1,0 +1,159 @@
+# Build + verify on a real Mac for every push.
+# The result (pass/fail + the relevant log lines) is written to the `ci-logs`
+# branch as <branch>/latest.md, so any Claude session can read it with plain git.
+
+name: CI
+
+on:
+  push:
+    branches-ignore: [ci-logs]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-and-verify:
+    runs-on: macos-14
+    timeout-minutes: 60
+    env:
+      # Branches build Apple Silicon only (faster). Tags build universal (Apple Silicon + Intel) for friends.
+      ARCHS: ${{ startsWith(github.ref, 'refs/tags/v') && 'arm64;x86_64' || 'arm64' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare
+        run: mkdir -p logs
+
+      - name: Cache JUCE download
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configure
+        run: |
+          set -o pipefail
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=${ARCHS}" 2>&1 | tee logs/1-configure.log
+
+      - name: Build
+        run: |
+          set -o pipefail
+          cmake --build build --config Release -j 4 2>&1 | tee logs/2-build.log
+
+      - name: Locate built files
+        run: |
+          VST3=$(find build -type d -name "*.vst3" -path "*artefacts*" | head -1)
+          AU=$(find build -type d -name "*.component" -path "*artefacts*" | head -1)
+          TEST=$(find build -type f -perm -111 -name RenderTest -path "*artefacts*" | head -1)
+          echo "VST3=$VST3" >> "$GITHUB_ENV"
+          echo "AU=$AU" >> "$GITHUB_ENV"
+          echo "TEST=$TEST" >> "$GITHUB_ENV"
+          test -n "$VST3" && test -n "$AU" && test -n "$TEST"
+          # Ad-hoc sign so Apple Silicon will load the bundles
+          codesign --force --deep -s - "$VST3"
+          codesign --force --deep -s - "$AU"
+
+      - name: Render test (headless audio checks)
+        run: |
+          set -o pipefail
+          "$TEST" 2>&1 | tee logs/3-render-test.log
+
+      - name: pluginval (load, process, automate, state, editor)
+        run: |
+          set -o pipefail
+          curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process \
+            --timeout-ms 300000 --validate "$VST3" 2>&1 | tee logs/4-pluginval.log
+
+      - name: auval (Audio Unit validation, what Logic/Ableton AU hosts rely on)
+        run: |
+          set -o pipefail
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -strict -v aufx CnTl OmMo 2>&1 | tee logs/5-auval.log
+
+      - name: Upload plugin builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: ConvolutionTelescope-${{ github.sha }}
+          path: |
+            ${{ env.VST3 }}
+            ${{ env.AU }}
+
+      - name: Build DMG (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(tr -d '[:space:]' < VERSION)
+          STAGE="dmg/Convolution Telescope FIR"
+          mkdir -p "$STAGE"
+          cp -R "$VST3" "$AU" "$STAGE/"
+          cp docs/INSTALL.txt "$STAGE/"
+          DMG="oMaMo-ConvolutionTelescope-${VERSION}.dmg"
+          hdiutil create -volname "Convolution Telescope FIR" -srcfolder dmg -ov -format UDZO "$DMG"
+          gh release create "$GITHUB_REF_NAME" "$DMG" --title "Convolution Telescope FIR ${VERSION}" --notes "See CHANGELOG.md" || \
+            gh release upload "$GITHUB_REF_NAME" "$DMG" --clobber
+
+      - name: Publish CI report to ci-logs branch
+        if: always()
+        env:
+          STATUS: ${{ job.status }}
+          TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "# CI report"
+            echo "- result: ${STATUS}"
+            echo "- branch: ${GITHUB_REF_NAME}"
+            echo "- commit: ${GITHUB_SHA}"
+            echo "- run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            if [ -f logs/2-build.log ]; then
+              echo "## Compiler errors"
+              echo '```'
+              grep -n -E "error:|fatal error|Undefined symbols|ld: " logs/2-build.log | head -60 || true
+              echo '```'
+            fi
+            for f in logs/*.log; do
+              [ -f "$f" ] || continue
+              echo "## $f (last 120 lines)"
+              echo '```'
+              tail -n 120 "$f"
+              echo '```'
+            done
+            CRASHES=$(ls ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -3)
+            if [ -n "$CRASHES" ]; then
+              echo "## Crash reports"
+              for c in $CRASHES; do echo "### $c"; echo '```'; head -c 15000 "$c"; echo; echo '```'; done
+            fi
+          } > report.md
+
+          SAFE_BRANCH=$(echo "$GITHUB_REF_NAME" | tr '/' '_')
+          mkdir ci-logs-repo && cd ci-logs-repo
+          git init -q
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin ci-logs; then git checkout -q -b ci-logs FETCH_HEAD; else git checkout -q --orphan ci-logs; fi
+          mkdir -p "$SAFE_BRANCH"
+          cp ../report.md "$SAFE_BRANCH/latest.md"
+          git add -A
+          git commit -qm "ci: ${GITHUB_REF_NAME} ${GITHUB_SHA::7} ${STATUS}"
+          for i in 1 2 3; do
+            git push -q origin ci-logs && break
+            git fetch -q --depth 1 origin ci-logs && git rebase -q FETCH_HEAD
+          done

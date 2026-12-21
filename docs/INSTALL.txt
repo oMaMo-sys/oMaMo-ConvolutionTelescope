@@ -1,0 +1,15 @@
+Convolution Telescope FIR (oMaMo) - install
+
+1. Copy "Convolution Telescope FIR.vst3" to:
+   ~/Library/Audio/Plug-Ins/VST3/
+2. Copy "Convolution Telescope FIR.component" to:
+   ~/Library/Audio/Plug-Ins/Components/
+   (Finder: Go > Go to Folder..., paste the path)
+
+3. This build is not signed by Apple, so macOS will block it the first time.
+   Open Terminal and paste these two lines, then press Enter:
+
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Convolution Telescope FIR.vst3"
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"Convolution Telescope FIR.component"
+
+4. Restart Ableton Live and rescan plugins (Settings > Plug-Ins > Rescan).
