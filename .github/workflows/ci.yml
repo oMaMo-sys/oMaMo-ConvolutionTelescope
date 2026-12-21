@@ -135,7 +135,7 @@ jobs:
               tail -n 120 "$f"
               echo '```'
             done
-            CRASHES=$(ls ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -3)
+            CRASHES=$(ls ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -3 || true)
             if [ -n "$CRASHES" ]; then
               echo "## Crash reports"
               for c in $CRASHES; do echo "### $c"; echo '```'; head -c 15000 "$c"; echo; echo '```'; done
