@@ -148,7 +148,7 @@ jobs:
           git config user.name "ci-bot"
           git config user.email "ci-bot@users.noreply.github.com"
           git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if git fetch -q --depth 1 origin ci-logs; then git checkout -q -b ci-logs FETCH_HEAD; else git checkout -q --orphan ci-logs; fi
+          if git fetch -q --depth 1 origin ci-logs; then git checkout -q -b ci-logs FETCH_HEAD; else git symbolic-ref HEAD refs/heads/ci-logs; fi
           mkdir -p "$SAFE_BRANCH"
           cp ../report.md "$SAFE_BRANCH/latest.md"
           git add -A
