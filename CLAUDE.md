@@ -35,12 +35,11 @@ P0 sound in Ableton.
 2. CI (`.github/workflows/ci.yml`) runs on a macOS runner: build → render test → pluginval
    (strictness 10) → auval. It writes the result to the `ci-logs` branch as
    `<branch with / replaced by _>/latest.md`.
-3. Wait for the report for *your* commit (usually 8–20 min; the first run is slower):
-   ```bash
-   BR=$(git branch --show-current | tr '/' '_'); SHA=$(git rev-parse HEAD)
-   until git fetch -q origin ci-logs && git show FETCH_HEAD:"$BR/latest.md" 2>/dev/null | grep -q "$SHA"; do sleep 60; done
-   git show FETCH_HEAD:"$BR/latest.md"
-   ```
+3. Wait for the report for *your* commit: `scripts/ci-wait.sh` (blocks up to 9 min, fits one
+   tool call; run it again if it prints `WAITING`). A run usually takes 6–15 min, longer when
+   GitHub's Mac runners are busy. If it prints `INFRA:` the job never ran (GitHub capacity, runner
+   retired, cancelled): that is not a code bug and doesn't count as a fix attempt. Re-trigger with
+   an empty commit (`git commit --allow-empty -m "ci: retry"`) and wait again.
 4. If `result: failure`: read the report (compiler errors are listed first, then the tail of each
    log, then crash reports), fix the cause, push again. Don't weaken or skip a test to get green
    unless the test itself is wrong, and then say so.
@@ -51,7 +50,7 @@ P0 sound in Ableton.
    publishes a GitHub Release.
 
 ## Keep token use low in the loop
-- Wait with one blocking command (the `until` loop above). Never poll with repeated tool calls or print while waiting.
+- Wait with `scripts/ci-wait.sh` only. Never poll the GitHub API or UI by hand, and print nothing while waiting.
 - Read only the report (it is already trimmed: a one-line result, then only the failing step's errors). Don't open full CI logs or the GitHub UI unless the report is not enough.
 - Fix with small targeted edits. Don't re-read files you just wrote; don't reprint code.
 - Batch related fixes into one push. Don't push to test a guess you can check locally (syntax, scripts).
