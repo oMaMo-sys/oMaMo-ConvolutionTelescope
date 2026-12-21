@@ -12,7 +12,7 @@ when and where to grab. Full spec: `docs/SPEC.md`. Spec master copy: Notion page
 Use whichever was edited last; keep both in step when the spec changes.
 
 ## Current stage
-Skeleton (pass-through + Output gain) to prove the pipeline. Next: P0 sound engine
+P0 sound engine (v0.2.0) waiting for T to listen. Built: P0 sound engine
 (Live/Freeze, Position, Length, Pitch, Mix, Output). The sequencer comes only after T approves the
 P0 sound in Ableton.
 
@@ -49,6 +49,13 @@ P0 sound in Ableton.
 6. If `result: success`: merge the branch into `main` (fast-forward), push, and tell T the build is
    ready to listen to. If VERSION changed, tag `v<VERSION>` too: the tag run builds the DMG and
    publishes a GitHub Release.
+
+## Keep token use low in the loop
+- Wait with one blocking command (the `until` loop above). Never poll with repeated tool calls or print while waiting.
+- Read only the report (it is already trimmed: a one-line result, then only the failing step's errors). Don't open full CI logs or the GitHub UI unless the report is not enough.
+- Fix with small targeted edits. Don't re-read files you just wrote; don't reprint code.
+- Batch related fixes into one push. Don't push to test a guess you can check locally (syntax, scripts).
+- Status updates to T: one or two sentences.
 
 ## What each check catches
 - **Build**: compile and link errors.

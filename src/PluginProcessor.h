@@ -1,9 +1,9 @@
 // oMaMo - Convolution Telescope FIR
-// PluginProcessor.h
+// PluginProcessor.h — P0 sound engine
 //
-// Skeleton stage: passes audio through with output gain, so the build,
-// test and validation pipeline can be proven before the convolution engine
-// goes in. See docs/SPEC.md for what comes next.
+// Audio thread: records input into a ring buffer, runs the convolution, mixes.
+// IR thread: every 250 ms (Live) or when a knob moves, cuts a window out of the
+// ring buffer, pitches it, fades and normalises it, and hands it to the convolver.
 
 #pragma once
 
@@ -15,10 +15,10 @@ class TelescopeProcessor : public juce::AudioProcessor
 {
 public:
     TelescopeProcessor();
-    ~TelescopeProcessor() override = default;
+    ~TelescopeProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override;
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -46,12 +46,44 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
-private:
-    std::atomic<float>* mixParam = nullptr;
-    std::atomic<float>* outputParam = nullptr;
+    static constexpr double captureSeconds = 4.0;
+    static constexpr double maxIrSeconds = 1.0;
+    static constexpr int liveRefreshMs = 250;
 
+private:
+    class IrThread : public juce::Thread
+    {
+    public:
+        explicit IrThread (TelescopeProcessor& o) : juce::Thread ("Telescope IR"), owner (o) {}
+        void run() override;
+    private:
+        TelescopeProcessor& owner;
+    };
+
+    void buildAndLoadIr();
+    void loadIdentityIr();
+
+    // Parameters
+    std::atomic<float>* modeParam = nullptr;     // 0 Live, 1 Freeze, 2 Auto (Auto = Live until P1)
+    std::atomic<float>* positionParam = nullptr; // 0 = newest audio, 1 = oldest
+    std::atomic<float>* lengthParam = nullptr;   // ms
+    std::atomic<float>* pitchParam = nullptr;    // semitones
+    std::atomic<float>* mixParam = nullptr;      // %
+    std::atomic<float>* outputParam = nullptr;   // dB
+
+    // Capture ring buffer: written by the audio thread, read by the IR thread
+    juce::AudioBuffer<float> ring;
+    std::atomic<int> writePos { 0 };
+    std::atomic<int> samplesCaptured { 0 };
+
+    juce::dsp::Convolution convolution { juce::dsp::Convolution::NonUniform { 512 } };
+    juce::AudioBuffer<float> dryBuffer;
     juce::SmoothedValue<float> mixSmoothed { 1.0f };
     juce::SmoothedValue<float> gainSmoothed { 1.0f };
+
+    double currentSampleRate = 48000.0;
+    std::atomic<bool> prepared { false };
+    IrThread irThread { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TelescopeProcessor)
 };

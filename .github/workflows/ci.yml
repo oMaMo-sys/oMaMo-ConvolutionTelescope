@@ -114,31 +114,26 @@ jobs:
           STATUS: ${{ job.status }}
           TOKEN: ${{ github.token }}
         run: |
+          # Kept short on purpose: Claude reads this, so every line costs tokens.
           {
-            echo "# CI report"
-            echo "- result: ${STATUS}"
-            echo "- branch: ${GITHUB_REF_NAME}"
-            echo "- commit: ${GITHUB_SHA}"
-            echo "- run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-            echo "- time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo
-            if [ -f logs/2-build.log ]; then
-              echo "## Compiler errors"
-              echo '```'
-              grep -n -E "error:|fatal error|Undefined symbols|ld: " logs/2-build.log | head -60 || true
-              echo '```'
-            fi
-            for f in logs/*.log; do
-              [ -f "$f" ] || continue
-              echo "## $f (last 120 lines)"
-              echo '```'
-              tail -n 120 "$f"
-              echo '```'
-            done
-            CRASHES=$(ls ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -3 || true)
-            if [ -n "$CRASHES" ]; then
-              echo "## Crash reports"
-              for c in $CRASHES; do echo "### $c"; echo '```'; head -c 15000 "$c"; echo; echo '```'; done
+            echo "result: ${STATUS} | branch: ${GITHUB_REF_NAME} | commit: ${GITHUB_SHA}"
+            if [ "$STATUS" = "success" ]; then
+              grep -h -E "RENDER TEST|CPU|AU VALIDATION SUCCEEDED|^SUCCESS" logs/*.log 2>/dev/null | head -8 || true
+            else
+              LAST=$(ls logs/*.log 2>/dev/null | tail -1 || true)
+              echo "failed in: ${LAST}"
+              if [ -f logs/2-build.log ]; then
+                grep -E "error:|fatal error|Undefined symbols" logs/2-build.log | sort -u | head -25 || true
+              fi
+              if [ -n "$LAST" ] && [ "$LAST" != "logs/2-build.log" ]; then
+                grep -E "FAIL|Error|error|\*\*\*|Assert|exception|crash" "$LAST" | head -30 || true
+                echo "--- last 25 lines"; tail -n 25 "$LAST"
+              fi
+              C=$(ls ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1 || true)
+              if [ -n "$C" ]; then
+                echo "--- crash (top frames)"
+                grep -o '"symbol":"[^"]*"' "$C" | head -20 || true
+              fi
             fi
           } > report.md
 
