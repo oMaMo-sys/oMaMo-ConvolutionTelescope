@@ -46,8 +46,8 @@ P0 sound in Ableton.
 5. Stop after 5 failed attempts on the same problem. Tell T in plain words what is broken and what
    was tried. Don't keep burning time.
 6. If `result: success`: merge the branch into `main` (fast-forward), push, and tell T the build is
-   ready to listen to. If VERSION changed, tag `v<VERSION>` too: the tag run builds the DMG and
-   publishes a GitHub Release.
+   ready to listen to. If VERSION changed, the `main` run builds the universal DMG and publishes
+   GitHub Release `v<VERSION>` by itself (don't push tags; this session can't).
 
 ## Keep token use low in the loop
 - Wait with `scripts/ci-wait.sh` only. Never poll the GitHub API or UI by hand, and print nothing while waiting.
@@ -71,7 +71,7 @@ turn it into a test first, then fix it.
 
 ## Getting builds to T
 - Every green push: Actions → run → "Artifacts" (needs GitHub login).
-- Tagged versions: GitHub Releases has the DMG. `docs/INSTALL.txt` explains install and the
+- Each new VERSION on `main`: GitHub Releases has the DMG. `docs/INSTALL.txt` explains install and the
   quarantine step (builds are unsigned).
 
 ## After a session
